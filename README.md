@@ -1,87 +1,121 @@
-# Compilador LATINEX — Lenguaje de Marcado en Español a PDF
+<div align="center">
 
-Proyecto académico del curso de **Compiladores**  
-**Universidad Nacional del Altiplano - Puno (UNAP)**  
-Docente: **Ing. Bejar Gonzales Victor Hugo**  
-Grupo: **Grupo A - Grupo 3**
+# LATINEX Compiler
+
+<p><strong>English</strong> | <a href="README.es.md">Español</a></p>
+
+**Spanish-syntax declarative markup language compiler producing native PDF-1.4 documents.**  
+4-phase **PHP 8.5** compiler pipeline + Overleaf-style **Vue 3** web IDE backed by **PostgreSQL 17**, **Caddy 2.9**, and **Docker**.
+
+<p>
+  <img src="https://img.shields.io/badge/PHP-8.5-777BB4?logo=php&logoColor=white" alt="PHP 8.5" />
+  <img src="https://img.shields.io/badge/Vue-3-4FC08D?logo=vuedotjs&logoColor=white" alt="Vue 3" />
+  <img src="https://img.shields.io/badge/PostgreSQL-17-4169E1?logo=postgresql&logoColor=white" alt="PostgreSQL 17" />
+  <img src="https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white" alt="Docker" />
+  <img src="https://img.shields.io/badge/Caddy-2.9-1F88C0?logo=caddy&logoColor=white" alt="Caddy 2.9" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-F59E0B" alt="MIT License" /></a>
+</p>
+
+</div>
 
 ---
 
-## 📌 Descripción General
+## Overview
 
-**LATINEX** es un lenguaje de marcado en español diseñado para compilar documentos estructurados de alta calidad directamente a PDF. Utiliza una sintaxis limpia y declarativa basada en comandos `#etiqueta(atributos) { contenido }`.
+**LATINEX** is a Spanish-language markup compiler engineered for the *Compilers* course at the **Universidad Nacional del Altiplano (UNA Puno)**. Using a clean declarative syntax (`#tag(attributes) { content }`), it compiles structured documents — sections, inline formatting, lists, tables, mathematical expressions, macros, callout boxes, and images — directly into native `%PDF-1.4` files without external LaTeX dependencies.
 
-El proyecto cuenta con:
-1. **Analizador Léxico Multimodo**: capaz de distinguir automáticamente entre modo normal, modo atributos (`()`), y modo contenido (`{}`).
-2. **Tabla Léxica Oficial**: con 64 tokens categorizados (símbolos, metadatos, formato inline, tablas, matemáticas, macros, atributos y valores).
-3. **API REST en PHP**: que permite analizar código fuente, devolver diagnósticos léxicos detallados y gestionar assets/imágenes de sesión.
-4. **Interfaz Web Interactiva**: con editor de código, carga de imágenes, selector de 25 casos de prueba oficiales y visor en tiempo real de tokens o de la tabla léxica completa.
-5. **Suite de Pruebas Automatizada**: para verificar la ausencia total de errores léxicos en toda la gramática.
+The platform combines a custom compiler backend with an interactive Overleaf-inspired web IDE featuring real-time diagnostics across all four compilation phases, guest mode, authenticated document persistence (up to 10 `.ltx` projects and `.jpg` assets per user), and production-ready containerization.
 
 ---
 
-## 🏗️ Estructura del Proyecto
+## Compiler Pipeline Architecture
+
+```mermaid
+flowchart LR
+    SRC[".ltx Source Code"] --> LEX["1. Lexical Analysis<br/>Tokenizador (UTF-8 Multimode)<br/>TablaLexica (78 definitions)"]
+    LEX --> SYN["2. Syntax Analysis<br/>AnalizadorSintactico<br/>22-state PDA (0–21)"]
+    SYN --> SEM["3. Semantic Analysis<br/>AnalizadorSemantico (2 passes)<br/>TablaSimbolos · Errors 1500–1707"]
+    SEM --> EXE["4. Execution & Emission<br/>Ejecutor · PdfGenerator<br/>Native %PDF-1.4 Output"]
+    EXE --> IDE["Vue 3 Web IDE<br/>PDF Preview + 4-Phase Inspector"]
+```
+
+### Core Components
+
+- **Multimode UTF-8 Lexer (`src/Tokenizador.php`, `src/TablaLexica.php`):** Context-aware scanner switching automatically between normal mode, attribute mode (`()`), and content mode (`{}`), backed by 78 official lexical definitions.
+- **Pushdown Automaton Parser (`src/AnalizadorSintactico.php`):** Stack-based 22-state automaton (`0–21`) validating nested tags, attributes, tables, math blocks, and macros.
+- **Two-Pass Semantic Analyzer (`src/AnalizadorSemantico.php`, `src/TablaSimbolos.php`):** Scoped symbol table (`MACRO`, `ETIQUETA`, `METADATO`) emitting structured error codes (`1500–1707`).
+- **Native PDF-1.4 Backend (`src/Ejecutor.php`, `src/PdfGenerator.php`):** Direct `%PDF-1.4` byte-stream emitter supporting structured layout and embedded images.
+- **REST API & Persistence (`api.php`, `src/Infraestructura/`):** Full pipeline endpoint supporting Guest Mode and authenticated documents via `ConexionBD`, `ServicioAutenticacion` (Argon2id + CSRF), `RepositorioDocumentos`, and `ControladorHttp`.
+- **Overleaf-Style Web IDE (`public/`):** Dark-themed Vue 3 workspace with one-click command insertion, `.jpg` asset uploads, sample gallery, and collapsible **4-Phase Compiler Inspector**.
+
+---
+
+## Token Classification
+
+| Code Range | Category | Examples |
+| --- | --- | --- |
+| `0 – 9` | `simbolo` / `operador` | `#`, `(`, `)`, `{`, `}`, `=`, `,`, `.`, `\`, `%` |
+| `10 – 19` | `literal` / `especial` | Identifiers, numbers, strings `"..."`, plain text, `//` comments, `#RRGGBB`, escapes `\#` |
+| `20 – 29` | `comando_estructura` | `#titulo`, `#autor`, `#fecha`, `#seccion`, `#subseccion`, `#subseccion2`, `#texto`, `#resumen`, `#indicegeneral` |
+| `30 – 39` | `comando_formato` | `#fuerte`, `#cursiva`, `#subrayado`, `#resaltado` |
+| `40 – 49` | `comando_datos` | `#lista`, `#imagen` |
+| `50 – 59` | `comando_tabla` | `#tabla`, `#fila`, `#celda` |
+| `60 – 69` | `comando_matematica` | `#superindice`, `#subindice`, `#fraccion`, `#ecuacion`, `+`, `-`, `*`, `/` |
+| `70 – 79` | `comando_control` / `macro` | `#salto`, `#nuevapagina`, `#definir`, `#imprimir`, `#referencia` |
+| `80 – 89` | `comando_entorno` | `#caja` |
+| `90 – 109` | `atributo` | `color`, `tamaño`, `fuente_attr`, `alineacion`, `ruta`, `ancho`, `alto`, `bordes`, `fondo`, `tipo`, `numerador`, `denominador`, `id` |
+| `110 – 129` | `valor_atributo` | `punto`, `numero`, `derecha`, `centro`, `justificado`, `izquierda`, `verdadero`, `falso`, `auto`, `gris`, `alerta` |
+| `666 / 999` | `fin` / `error` | `T_FIN` (EOF) and `T_ERROR` (lexical error) |
+
+---
+
+## Project Structure
 
 ```text
-LATINEX/
-├── Dockerfile               # PHP 8.5-FPM Alpine con PDO PostgreSQL 17 y OPcache nativo
-├── docker-compose.yml       # Stack web (Caddy 2.9) + app (PHP 8.5) + db (PostgreSQL 17)
-├── api.php                  # Endpoint REST del pipeline completo (soporta Modo Invitado y documentoId)
-├── test_lexico.php          # Suite CLI de 25 casos léxicos
-├── test_frente1.php         # Suite integral Frente 1 (31 válidos + 20 negativos 1500–1707)
-├── test_auth_proyectos.php  # Suite HTTP Auth + límite de 10 documentos + compilación
-├── deploy/                  # Scripts IaC para AWS EC2 t4g.small + Elastic IP + SSM (us-east-2)
-├── docker/                  # Caddyfile + esquema init.sql de PostgreSQL 17
+latinex/
+├── Dockerfile               # PHP 8.5-FPM Alpine with PDO PostgreSQL 17 and OPcache
+├── docker-compose.yml       # web (Caddy 2.9) + app (PHP 8.5) + db (PostgreSQL 17)
+├── api.php                  # REST endpoint for the full compiler pipeline
+├── test_lexico.php          # CLI suite: 25 lexical test cases
+├── test_frente1.php         # Integration suite: 31 valid + 20 negative cases (1500–1707)
+├── test_auth_proyectos.php  # HTTP suite: Auth, 10-document quota, and compilation
+├── deploy/                  # AWS EC2 t4g.small + Elastic IP + SSM IaC scripts (us-east-2)
+├── docker/                  # Caddyfile + PostgreSQL 17 init.sql schema
 ├── public/
-│   ├── index.html           # IDE web estilo Overleaf con cajón plegable de 4 fases
-│   ├── styles.css           # Sistema visual oscuro moderno + diálogos modales nativos
-│   ├── app.js               # Vue 3: proyectos (10 .ltx), imágenes .jpg, visor e inspector
-│   ├── auth.php             # Registro / Login / Logout con Argon2id y CSRF
-│   ├── projects.php         # CRUD de hasta 10 documentos .ltx e imágenes por usuario
-│   └── api.php              # Wrapper FastCGI hacia ../api.php
+│   ├── index.html           # Overleaf-style web IDE with 4-phase collapsible inspector
+│   ├── styles.css           # Dark UI theme and native modal dialogs
+│   ├── app.js               # Vue 3 client (projects, .jpg uploads, PDF viewer, inspector)
+│   ├── auth.php             # Register / Login / Logout with Argon2id & CSRF
+│   ├── projects.php         # CRUD for up to 10 .ltx documents and images per user
+│   └── api.php              # FastCGI wrapper forwarding to ../api.php
 └── src/
     ├── Infraestructura/     # ConexionBD, ServicioAutenticacion, RepositorioDocumentos, ControladorHttp
-    ├── TablaLexica.php      # 78 definiciones léxicas oficiales
-    ├── Tokenizador.php      # Scanner/Lexer UTF-8 multimodo
-    ├── AnalizadorSintactico.php # Autómata con pila de 22 estados (0–21)
-    ├── TablaSimbolos.php    # Tabla de símbolos con ámbitos (MACRO, ETIQUETA, METADATO)
-    ├── AnalizadorSemantico.php  # Validación semántica de 2 pasadas internas (1500–1707)
-    ├── Ejecutor.php         # Contrato Pasada 1 (Frente 2)
-    └── PdfGenerator.php     # Contrato Emisor %PDF-1.4 nativo (Frente 2)
+    ├── TablaLexica.php      # 78 official lexical definitions
+    ├── Tokenizador.php      # Multimode UTF-8 scanner/lexer
+    ├── AnalizadorSintactico.php # 22-state pushdown automaton (0–21)
+    ├── TablaSimbolos.php    # Scoped symbol table (MACRO, ETIQUETA, METADATO)
+    ├── AnalizadorSemantico.php # Two-pass semantic validation (1500–1707)
+    ├── Ejecutor.php         # Execution pass contract
+    └── PdfGenerator.php     # Native %PDF-1.4 emitter
 ```
 
 ---
 
-## 🏷️ Clasificación de Tokens (64 Tokens Registrados)
+## Quick Start (Docker)
 
-| Rango / Código | Categoría | Descripción y Ejemplos |
-|---|---|---|
-| **0 – 9** | `simbolo` / `operador` | Símbolos de delimitación: `#`, `(`, `)`, `{`, `}`, `=`, `,`, `.`, `\`, `%` |
-| **10 – 19** | `literal` / `especial` | Identificadores, números, cadenas `"..."`, texto plano, comentarios `//`, `#RRGGBB`, escapes `\#` |
-| **20 – 29** | `comando_estructura` | Metadatos y estructura: `#titulo`, `#autor`, `#fecha`, `#seccion`, `#subseccion`, `#subseccion2`, `#texto`, `#resumen`, `#indicegeneral` |
-| **30 – 39** | `comando_formato` | Formato inline: `#fuerte` (negrita), `#cursiva`, `#subrayado`, `#resaltado` |
-| **40 – 49** | `comando_datos` | Listas y multimedia: `#lista`, `#imagen` |
-| **50 – 59** | `comando_tabla` | Tablas de datos: `#tabla`, `#fila`, `#celda` |
-| **60 – 69** | `comando_matematica` | Matemáticas y operadores: `#superindice`, `#subindice`, `#fraccion`, `#ecuacion`, `+`, `-`, `*`, `/` |
-| **70 – 79** | `comando_control` / `macro` | Salto de línea `#salto`, salto de página `#nuevapagina`, macros `#definir`, `#imprimir`, `#referencia` |
-| **80 – 89** | `comando_entorno` | Cajas de alerta y entornos: `#caja` |
-| **90 – 109** | `atributo` | Atributos: `color`, `tamaño`, `fuente_attr`, `alineacion`, `ruta`, `ancho`, `alto`, `bordes`, `fondo`, `tipo`, `numerador`, `denominador`, `id` |
-| **110 – 129** | `valor_atributo` | Valores reservados: `punto`, `numero`, `derecha`, `centro`, `justificado`, `izquierda`, `verdadero`, `falso`, `auto`, `gris`, `alerta` |
-| **666 / 999** | `fin` / `error` | `T_FIN` (fin de archivo) y `T_ERROR` (error léxico) |
+### 1. Launch the full stack
 
----
-
-## 🚀 Cómo Ejecutar (Entorno Modernizado en Docker — PHP 8.5 + PostgreSQL 17 + Caddy 2)
-
-### 1. Levantar toda la plataforma tipo Overleaf
-Desde la carpeta `LATINEX`:
 ```bash
+git clone https://github.com/JordanSoncco/latinex.git
+cd latinex
 cp .env.example .env
 docker compose up -d --build
 ```
-Luego abre tu navegador en `http://localhost:8080/` (o en la Elastic IP pública asignada en AWS EC2).
 
-### 2. Ejecutar Suites de Pruebas dentro de PHP 8.5
+Open `http://localhost:8080/` in your browser.
+
+### 2. Run the automated test suites inside PHP 8.5
+
 ```bash
 docker compose exec app php -v
 docker compose exec app php test_lexico.php
@@ -89,8 +123,13 @@ docker compose exec app php test_frente1.php
 docker compose exec app php test_auth_proyectos.php
 ```
 
-Desde la interfaz Overleaf podrás:
-- Trabajar al instante en **Modo Invitado** o registrarte para guardar y continuar editando hasta **10 documentos `.ltx`** con sus imágenes `.jpg`.
-- Insertar comandos (`#titulo`, `#seccion`, `#lista`, `#tabla`, `#fraccion`, `#ecuacion`, `#caja`) con un clic desde la barra superior.
-- Cargar cualquiera de los **29 casos oficiales** y ejemplos de error sintáctico/semántico.
-- Desplegar el cajón inferior **Inspector del Compilador (4 Fases)** para auditar Léxico, Sintáctico (22 estados), Semántico (`1500`–`1707`) y Ejecución.
+### Deployment (AWS EC2)
+
+The `deploy/` directory includes provisioning, CloudShell deployment, update, and cleanup scripts targeting an ARM64 `t4g.small` instance with Elastic IP and AWS Systems Manager (`us-east-2`).
+
+---
+
+## Author & License
+
+Academic engineering project developed for **Compilers** (Group A — Team 3) at the **Universidad Nacional del Altiplano (UNA Puno)**.  
+Distributed under the **MIT** License. See [LICENSE](LICENSE) for details.
